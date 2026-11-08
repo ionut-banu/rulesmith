@@ -41,6 +41,11 @@ are kept as a history.
   broken rule is never reported as a clean pass.
 - Editing a rule never changes past runs. Runs are a historical record.
 - The same file and the same rule always produce the same verdict.
+- A row on which a rule's expression raises an error (for example text
+  compared with a number, or division by zero) counts as a failing row for
+  that rule, and the upload still completes. One non-numeric cell in a CSV
+  column can make the whole column text, so every row then fails a numeric
+  comparison such as `amount > 0`.
 - Expressions are evaluated with
   [simpleeval](https://github.com/danthedeckie/simpleeval). User input never
   reaches Python's `eval` or `exec`.

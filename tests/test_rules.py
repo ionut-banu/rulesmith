@@ -145,3 +145,80 @@ def test_run_is_deterministic():
     second = run(df, rules)
 
     assert first == second
+
+
+# --- per-row runtime errors (issue #32) ---------------------------------------
+
+
+def test_text_in_numeric_csv_column_fails_every_row_and_is_not_broken():
+    import io
+
+    df = pd.read_csv(io.StringIO("amount\n10\nabc\n5\n"))
+
+    [r] = run(df, [RuleInput("Amount is positive", "amount > 0")])
+
+    assert r.verdict == "fail"
+    assert r.pass_count == 0
+    assert r.fail_count == 3
+    assert r.failing_row_indices == [0, 1, 2]
+    assert r.broken_reason is None
+
+
+def _division_by_zero_frame():
+    return pd.DataFrame({"amount": [10, 4], "quantity": [2, 0]}, index=[7, 8])
+
+
+def test_division_by_zero_fails_that_row_using_actual_index_values():
+    [r] = run(_division_by_zero_frame(), [RuleInput("ratio", "amount / quantity > 1")])
+
+    assert r.verdict == "fail"
+    assert r.pass_count == 1
+    assert r.fail_count == 1
+    assert r.failing_row_indices == [8]
+    assert r.broken_reason is None
+
+
+def test_every_row_raising_is_fail_not_broken():
+    df = pd.DataFrame({"amount": [1, 2, 3], "quantity": [0, 0, 0]})
+
+    [r] = run(df, [RuleInput("ratio", "amount / quantity > 1")])
+
+    assert r.verdict == "fail"
+    assert r.pass_count == 0
+    assert r.fail_count == len(df)
+    assert r.failing_row_indices == [0, 1, 2]
+    assert r.broken_reason is None
+
+
+def test_row_errors_missing_column_and_pass_in_one_run():
+    df = pd.DataFrame({"amount": [10, 4], "quantity": [2, 0]})
+
+    result = run(
+        df,
+        [
+            RuleInput("raises on some rows", "amount / quantity > 1"),
+            RuleInput("missing column", "height > 100"),
+            RuleInput("passes", "amount > 0"),
+        ],
+    )
+
+    assert [r.verdict for r in result] == ["fail", "broken", "pass"]
+
+
+def test_row_that_raised_is_evaluated_but_not_passing_in_trend():
+    from rulesmith.trend import row_pass_counts
+
+    result = run(_division_by_zero_frame(), [RuleInput("ratio", "amount / quantity > 1")])
+
+    assert row_pass_counts(result) == (1, 2)
+
+
+def test_run_with_row_errors_is_deterministic():
+    df = _division_by_zero_frame()
+    rules = [
+        RuleInput("ratio", "amount / quantity > 1"),
+        RuleInput("text", "amount > 'x'"),
+        RuleInput("broken", "height > 100"),
+    ]
+
+    assert run(df, rules) == run(df, rules)

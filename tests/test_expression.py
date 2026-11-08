@@ -80,3 +80,81 @@ def test_nan_in_referenced_column_does_not_raise():
     result = evaluate(df, "age > 18")
 
     assert list(result) == [False, True]
+
+
+# --- per-row runtime errors (issue #32) ---------------------------------------
+
+
+def test_text_in_numeric_column_fails_that_row_without_raising():
+    df = pd.DataFrame({"amount": [10, "abc", 5]})
+
+    result = evaluate(df, "amount > 0")
+
+    assert list(result) == [True, False, True]
+
+
+def test_division_by_zero_fails_that_row_without_raising():
+    df = pd.DataFrame({"amount": [10, 4], "quantity": [2, 0]})
+
+    result = evaluate(df, "amount / quantity > 1")
+
+    assert list(result) == [True, False]
+
+
+def test_other_runtime_error_fails_that_row_without_raising():
+    df = pd.DataFrame({"code": ["1", "x"]})
+
+    result = evaluate(df, "int(code) > 0")  # ValueError on row 2
+
+    assert list(result) == [True, False]
+
+
+def test_none_in_object_column_fails_that_row():
+    df = pd.DataFrame({"amount": [1, None]}, dtype=object)
+
+    result = evaluate(df, "amount > 0")
+
+    assert list(result) == [True, False]
+
+
+def test_invalid_expression_on_a_later_row_wins_over_earlier_runtime_error():
+    df = pd.DataFrame({"amount": ["abc", 5]})
+
+    with pytest.raises(InvalidExpressionError):
+        evaluate(df, "amount > 0 and undefined_function(amount)")
+
+
+def test_error_raised_while_converting_result_to_bool_fails_that_row():
+    class Unbooleanable:
+        def __bool__(self):
+            raise ValueError("cannot be a bool")
+
+        def __gt__(self, other):
+            return self
+
+    df = pd.DataFrame({"amount": [Unbooleanable(), 5]}, dtype=object)
+
+    result = evaluate(df, "amount > 0")
+
+    assert list(result) == [False, True]
+
+
+def test_base_exceptions_that_are_not_exceptions_propagate():
+    class Interrupting:
+        def __gt__(self, other):
+            raise KeyboardInterrupt
+
+    df = pd.DataFrame({"amount": [Interrupting()]}, dtype=object)
+
+    with pytest.raises(KeyboardInterrupt):
+        evaluate(df, "amount > 0")
+
+
+def test_row_errors_are_deterministic():
+    df = pd.DataFrame({"amount": [10, "abc", 5]})
+
+    first = evaluate(df, "amount > 0")
+    second = evaluate(df, "amount > 0")
+
+    assert list(first) == list(second)
+    assert list(first.index) == list(second.index)

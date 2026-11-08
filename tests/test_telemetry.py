@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 import pytest
+import simpleeval
 from fastapi.testclient import TestClient
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -393,3 +394,67 @@ def test_switch_does_not_turn_rejections_into_errors(env, monkeypatch):
     assert _upload(env, dataset_id, "malformed.csv").status_code == 422
     assert _upload(env, dataset_id, "valid.csv", filename="a.txt").status_code == 422
     assert _outcomes(env) == {"rejected": 2}
+
+
+# --- per-row runtime errors (issue #32) ---------------------------------------
+
+BAD_ROWS_RULES = [
+    ("Amount is positive", "amount > 0"),
+    ("Ten over quantity above one", "10 / quantity > 1"),
+    ("Quantity not negative", "quantity >= 0"),
+]
+
+
+def test_rows_that_raise_count_as_completed_and_server_span_is_not_an_error(env):
+    dataset_id = _dataset(env, BAD_ROWS_RULES)
+    assert _upload(env, dataset_id, "bad_rows.csv").status_code == 303
+
+    assert _outcomes(env) == {"completed": 1}
+    server = _server(env.spans.get_finished_spans())
+    assert server.status.status_code != StatusCode.ERROR
+
+
+def test_rows_that_raise_log_one_completed_record_without_error_type(env):
+    dataset_id = _dataset(env, BAD_ROWS_RULES)
+    env.logs.clear()
+    _upload(env, dataset_id, "bad_rows.csv")
+
+    records = [
+        r.log_record for r in env.logs.get_finished_logs() if r.log_record.body == "upload checked"
+    ]
+    assert len(records) == 1
+    attrs = records[0].attributes
+    assert attrs["outcome"] == "completed"
+    assert attrs["fail_count"] == 2
+    assert attrs["pass_count"] == 1
+    assert attrs["broken_count"] == 0
+    assert "error_type" not in attrs
+
+
+def test_rows_that_raise_leak_no_cell_value_file_name_or_exception_message(env, capsys):
+    dataset_id = _dataset(env, BAD_ROWS_RULES)
+    env.logs.clear()
+    filename = f"{MARKER}.csv"
+    assert _upload(env, dataset_id, "bad_rows.csv", filename=filename).status_code == 303
+
+    # The texts of the exceptions those rows raise during evaluation.
+    messages = []
+    for expression, names in (("amount > 0", {"amount": "abc"}), ("10 / quantity > 1", {"quantity": 0})):
+        with pytest.raises(Exception) as exc_info:
+            simpleeval.simple_eval(expression, names=names)
+        messages.append(str(exc_info.value))
+    assert messages == ["'>' not supported between instances of 'str' and 'int'", "division by zero"]
+    forbidden = ["abc", MARKER, filename, *messages]
+
+    logs = [r.log_record for r in env.logs.get_finished_logs()]
+    log_text = repr([(r.body, dict(r.attributes or {})) for r in logs])
+    span_text = repr([dict(s.attributes or {}) for s in env.spans.get_finished_spans()])
+    span_events = repr(
+        [dict(e.attributes or {}) for s in env.spans.get_finished_spans() for e in s.events]
+    )
+    stdout = capsys.readouterr().out
+    for text in forbidden:
+        assert text not in log_text
+        assert text not in span_text
+        assert text not in span_events
+        assert text not in stdout

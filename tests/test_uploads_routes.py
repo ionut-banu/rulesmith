@@ -383,3 +383,116 @@ def test_upload_is_stored_when_rename_crosses_filesystems(client, monkeypatch):
     response = _upload(client, dataset_id, "valid.csv")
     assert response.status_code == 303
     assert len(list((client.upload_dir / str(dataset_id)).iterdir())) == 1
+
+
+# --- per-row runtime errors (issue #32) ---------------------------------------
+
+BAD_ROWS_RULES = [
+    ("Amount is positive", "amount > 0"),
+    ("Ten over quantity above one", "10 / quantity > 1"),
+    ("Quantity not negative", "quantity >= 0"),
+]
+
+
+def _upload_bad_rows(client):
+    dataset_id = _make_dataset(client)
+    for name, expression in BAD_ROWS_RULES:
+        _add_rule(client, dataset_id, name, expression)
+    response = _upload(client, dataset_id, "bad_rows.csv")
+    return dataset_id, response
+
+
+def _rule_result_ids(client):
+    with client.session_factory() as session:
+        return {r.rule_name: r.id for r in session.query(RuleResult).all()}
+
+
+def test_rows_that_raise_do_not_500_and_redirect_to_the_run(client):
+    dataset_id, response = _upload_bad_rows(client)
+
+    assert response.status_code == 303
+    with client.session_factory() as session:
+        run = session.query(Run).one()
+    assert response.headers["location"] == f"/datasets/{dataset_id}/runs/{run.id}"
+
+
+def test_rows_that_raise_are_stored_as_failing_rows(client):
+    _upload_bad_rows(client)
+
+    with client.session_factory() as session:
+        assert session.query(Upload).count() == 1
+        assert session.query(Run).count() == 1
+        results = session.query(RuleResult).order_by(RuleResult.id).all()
+        stored = [
+            (
+                r.rule_name,
+                r.verdict,
+                r.pass_count,
+                r.fail_count,
+                json.loads(r.failing_row_ref) if r.failing_row_ref else [],
+                r.broken_reason,
+            )
+            for r in results
+        ]
+
+    assert stored == [
+        ("Amount is positive", "fail", 0, 3, [0, 1, 2], None),
+        ("Ten over quantity above one", "fail", 2, 1, [2], None),
+        ("Quantity not negative", "pass", 3, 0, [], None),
+    ]
+
+
+def _rule_item(html, rule_name):
+    start = html.index(f"<strong>{rule_name}</strong>")
+    return html[start : html.index("</li>", start)]
+
+
+def test_run_page_shows_rows_that_raise_as_failing(client):
+    _, response = _upload_bad_rows(client)
+
+    page = client.get(response.headers["location"])
+
+    assert page.status_code == 200
+    assert "1 passed, 2 failed, 0 broken." in page.text
+    amount = _rule_item(page.text, "Amount is positive")
+    assert "FAIL" in amount and "0 passed, 3 failed" in amount
+    ten_over = _rule_item(page.text, "Ten over quantity above one")
+    assert "FAIL" in ten_over and "2 passed, 1 failed" in ten_over
+
+
+def test_failing_rows_fragment_lists_rows_that_raised(client):
+    _, response = _upload_bad_rows(client)
+    run_url = response.headers["location"]
+    ids = _rule_result_ids(client)
+
+    amount = client.get(f"{run_url}/rule-results/{ids['Amount is positive']}/failing-rows")
+    ten_over = client.get(f"{run_url}/rule-results/{ids['Ten over quantity above one']}/failing-rows")
+
+    assert amount.status_code == 200
+    assert all(order_id in amount.text for order_id in ("ORD-1", "ORD-2", "ORD-3"))
+    assert ten_over.status_code == 200
+    assert "ORD-3" in ten_over.text
+    assert "ORD-1" not in ten_over.text and "ORD-2" not in ten_over.text
+
+
+def test_report_counts_rows_that_raised_as_failing(client):
+    _, response = _upload_bad_rows(client)
+
+    report = client.get(f"{response.headers['location']}/report.csv")
+
+    assert report.status_code == 200
+    assert report.text.replace("\r\n", "\n") == (
+        "rule_name,verdict,pass_count,fail_count,broken_reason\n"
+        "Amount is positive,fail,0,3,\n"
+        "Ten over quantity above one,fail,2,1,\n"
+        "Quantity not negative,pass,3,0,\n"
+    )
+
+
+def test_trend_counts_rows_that_raised_as_evaluated_not_passing(client):
+    dataset_id, _ = _upload_bad_rows(client)
+
+    page = client.get(f"/datasets/{dataset_id}")
+
+    assert page.status_code == 200
+    assert "55.6% row pass rate (5/9 rows evaluated)" in page.text

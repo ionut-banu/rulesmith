@@ -86,6 +86,16 @@ Single FastAPI app in three layers:
 - **Missing column at run time**: broken verdict for that one rule only;
   the run continues and completes normally. This is a designed outcome,
   not an exception surfaced to the user.
+- **Runtime error on a row**: if evaluating a rule's expression on one row
+  raises an error (text compared with a number, division by zero,
+  `int('x')`, ...), that row counts as a failing row for the rule. The
+  rule's verdict is `fail`, not `broken`, and the run completes normally;
+  the rows count as evaluated, not passing, in the trend. Only
+  `simpleeval.InvalidExpression` (a problem with the rule itself) on any
+  row makes the rule broken. The exception message is never stored, shown
+  or logged, because it can contain cell values. With pandas, one
+  non-numeric cell makes a CSV column text, so a numeric comparison then
+  fails every row of that file.
 - **Malformed upload file**: the whole upload is rejected before any `Run`
   row exists. The user sees an error; nothing partial is persisted.
 - **Malformed rule expression**: caught at rule *creation/edit* time by

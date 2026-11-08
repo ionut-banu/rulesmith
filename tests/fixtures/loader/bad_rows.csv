@@ -1,0 +1,4 @@
+order_id,amount,quantity
+ORD-1,10,2
+ORD-2,abc,1
+ORD-3,5,0

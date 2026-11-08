@@ -40,9 +40,15 @@ def evaluate(df: pd.DataFrame, expression: str) -> pd.Series:
     results = []
     for _, row in df.iterrows():
         try:
-            result = simpleeval.simple_eval(expression, names=row.to_dict())
+            passed = bool(simpleeval.simple_eval(expression, names=row.to_dict()))
         except simpleeval.InvalidExpression as exc:
+            # A problem with the rule itself: the whole rule is broken.
             raise InvalidExpressionError(str(exc)) from exc
-        results.append(bool(result))
+        except Exception:
+            # A runtime error caused by this row's data (text compared with a
+            # number, division by zero, ...): the row cannot pass, so it fails.
+            # The message is dropped on purpose, since it can contain cell values.
+            passed = False
+        results.append(passed)
 
     return pd.Series(results, index=df.index, dtype=bool)
