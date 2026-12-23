@@ -9,6 +9,32 @@ automatically. Prod changes only when a human runs the `Promote prod` workflow
 with a tag, which is also how prod is rolled back. See
 [*Continuous deployment*](#continuous-deployment).
 
+> **Status: offline since 2026-12-23.** Both apps are scaled to zero and
+> `Deploy dev` is disabled, so the URLs on this page do not respond. See
+> [*Taking the apps offline and back*](#taking-the-apps-offline-and-back).
+
+## Taking the apps offline and back
+
+Rulesmith has no login, rate limiting or way to delete uploads, so the public
+apps are not left running. A human runs these commands.
+
+Offline (removes the machines, keeps the apps, secrets, volumes and Neon
+databases). Stopping a machine is not enough, because the next request starts
+it again:
+
+```bash
+gh workflow disable "Deploy dev" -R ionut-banu/rulesmith
+fly scale count 0 --app rulesmith-dev --yes
+fly scale count 0 --app rulesmith-prod --yes
+```
+
+Back online: enable the workflow again, then push to `main` to deploy dev, and
+run `Promote prod` with the new tag. Add access control first.
+
+```bash
+gh workflow enable "Deploy dev" -R ionut-banu/rulesmith
+```
+
 ## Overview
 
 | | Dev | Prod |

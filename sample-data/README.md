@@ -6,27 +6,17 @@ pass-rate trend and two rejected uploads. Every file here is small and
 synthetic, and every result below is exact, so you can check the app against
 it step by step.
 
-> **Warning: the live apps are shared and public.** Everyone can see and
-> change everything on https://rulesmith-dev.fly.dev and
-> https://rulesmith-prod.fly.dev. There is no login, and nothing can be
-> deleted there (there is no dataset delete). Upload only the synthetic files
-> in this folder, never your own data.
-
 ## Where to run it
 
-Pick one:
+From the repo root:
 
-- **Locally**, from the repo root:
+```bash
+uv sync
+uv run uvicorn rulesmith.app:app --reload
+```
 
-  ```bash
-  uv sync
-  uv run uvicorn rulesmith.app:app --reload
-  ```
-
-  Then open http://localhost:8000/datasets. Or run `make up` (Docker) and open
-  the same address.
-- **On a live app**: https://rulesmith-dev.fly.dev/datasets or
-  https://rulesmith-prod.fly.dev/datasets (see the warning above).
+Then open http://localhost:8000/datasets. Or run `make up` (Docker) and open
+the same address.
 
 ## The files
 
@@ -53,8 +43,8 @@ uv run python sample-data/make_parquet.py
 ## 1. Create a dataset
 
 On the Datasets page, create a new dataset with a name of your own, for
-example `Sample orders - <your initials>`. Dataset names are not unique, and
-on the shared apps other people may have made a "Sample orders" dataset too.
+example `Sample orders`. Dataset names are not unique, so pick a new name if
+you repeat the walkthrough.
 
 The results below assume this fresh dataset, with all four rules from step 2
 added before the first upload.
