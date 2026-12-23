@@ -58,9 +58,18 @@ are kept as a history.
 
 [`sample-data/README.md`](sample-data/README.md) is a five-minute walkthrough
 with small synthetic files and exact expected results. Run it locally (see
-*Running locally*) or on https://rulesmith-dev.fly.dev or
-https://rulesmith-prod.fly.dev. The live apps are shared and public, and
-nothing can be deleted there, so upload only the synthetic sample files.
+*Running locally*) or with Docker (`make up`).
+
+There is no public demo at the moment: Rulesmith has no login, so the
+deployed apps are kept offline (see *Deployment*).
+
+A run with passing, failing and broken rules:
+
+![A Rulesmith run page showing two passing rules, one failing rule and one broken rule](_docs/img/run.png)
+
+The dataset page, with its upload form, rules and pass-rate trend:
+
+![A Rulesmith dataset page showing the upload form, four rules and the row pass rate trend](_docs/img/dataset.png)
 
 ## Architecture
 
@@ -155,18 +164,20 @@ automatically, as is the `RulesmithChecksFailing` alert rule (test-only switch
 
 ## Deployment
 
-Two public environments on Fly.io in Frankfurt, both running the same image:
+**Currently offline.** Both apps were scaled to zero on 2026-12-23 because
+Rulesmith has no login or rate limiting, so anyone could upload files to them.
+The `Deploy dev` workflow is disabled, so pushes to `main` do not redeploy.
+The setup below is what ran in production and can be brought back: see
+[*Taking the apps offline and back*](_docs/deployment.md#taking-the-apps-offline-and-back).
 
-- Dev: https://rulesmith-dev.fly.dev
-- Prod: https://rulesmith-prod.fly.dev
+Two environments on Fly.io in Frankfurt, `rulesmith-dev` and
+`rulesmith-prod`, both running the same image. Each app runs one machine with
+its own upload volume and its own Neon Postgres database. The image is built
+once for dev and prod deploys that same image. Setup, deploy commands and checks: [`_docs/deployment.md`](_docs/deployment.md).
 
-Each app runs one machine with its own upload volume and its own Neon
-Postgres database. The image is built once for dev and prod deploys that same
-image. Setup, deploy commands and checks: [`_docs/deployment.md`](_docs/deployment.md).
-
-Every push to `main` that passes CI is built once and deployed to dev
-automatically by the `Deploy dev` workflow, which fails unless dev then
-reports the new tag on `/health`. Prod is promoted by hand: a human runs
+When `Deploy dev` is enabled, every push to `main` that passes CI is built
+once and deployed to dev automatically by that workflow, which fails unless
+dev then reports the new tag on `/health`. Prod is promoted by hand: a human runs
 `Promote prod` with a tag, and running it with an older tag is the rollback.
 See [*Continuous deployment*](_docs/deployment.md#continuous-deployment).
 
