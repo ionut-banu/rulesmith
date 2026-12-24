@@ -272,3 +272,7 @@ Rulesmith was built spec-first with a team of coding agents.
 | Observability | `src/rulesmith/telemetry.py`, `observability/`, `_docs/observability.md`; see *Observability* |
 | Alerting | `observability/grafana/alerting/rulesmith-alerts.yaml`, failure switch `RULESMITH_FAIL_UPLOADS` + `make simulate-failures` (`scripts/simulate_failures.py`), `_docs/observability.md` *Alerting* |
 | On-call agent | `on-call-engineer/` (`poller.py`, its `README.md`), `make on-call`, role in `_docs/team/on-call-engineer.md`; real drill run in `on-call-engineer/examples/2026-11-07-drill/` (incident #29); see *On-call agent* |
+
+## License
+
+[MIT](LICENSE)
